@@ -2,5 +2,12 @@
   "name": "track-video-sorter",
   "main": "dist/worker.mjs",
   "compatibility_date": "2026-10-12",
-  "keep_vars": true
+  "keep_vars": true,
+  "build": {
+    "command": "node scripts/build.mjs && node test-sort.js && node test-worker.mjs"
+  },
+  "assets": {
+    "directory": "./web",
+    "run_worker_first": true
+  }
 }
