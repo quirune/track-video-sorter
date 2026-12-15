@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import worker from './dist/worker.mjs';
 const env={APP_USER:'test-user',APP_PASSWORD:'test-password',SESSION_SECRET:'test-secret-for-unit-testing-only',GOOGLE_CLIENT_ID:'test-id',GOOGLE_CLIENT_SECRET:'test-secret',GOOGLE_REFRESH_TOKEN:'test-refresh',SPREADSHEET_ID:'test-sheet'};
-const origin='https://example.test';let uploadDone=false,hasItem=false;
+const origin='https://example.test';let uploadDone=false,hasItem=false,legacyMode=false,storedRows=[['id-a',2024,'山田','やまだはなこ']];
 const fetchOriginal=globalThis.fetch;
 globalThis.fetch=async(input,opts={})=>{const u=new URL(input),m=opts.method||'GET';const J=j=>new Response(JSON.stringify(j),{headers:{'Content-Type':'application/json'}});
  if(u.hostname==='oauth2.googleapis.com')return J({access_token:'mock-access',expires_in:3600});
  if(u.hostname==='sheets.googleapis.com'){
-  if(u.pathname.endsWith('/test-sheet'))return J({sheets:[{properties:{sheetId:1,title:'MembersV2',gridProperties:{rowCount:1001,columnCount:4}}}]});
-  if(u.pathname.includes('/values/MembersV2'))return J({values:[['id-a',2024,'山田','やまだはなこ']]});
+  if(u.pathname.endsWith('/test-sheet'))return J({sheets:legacyMode?[{properties:{sheetId:2,title:'Members'}}]:[{properties:{sheetId:1,title:'MembersV2',gridProperties:{rowCount:1001,columnCount:4}}}]});
+  if(u.pathname.includes('/values/MembersV2'))return J({values:storedRows});
+  if(u.pathname.includes('/values/Members!'))return J({values:[[2023,'田中'],[2023,'佐藤']]});
+  if(u.pathname.endsWith(':batchUpdate')){const requests=JSON.parse(opts.body).requests;if(requests[0].addSheet){legacyMode=false;return J({replies:[{addSheet:{properties:{sheetId:1,gridProperties:{rowCount:1001,columnCount:4}}}}]})}storedRows=requests.at(-1).updateCells.rows.slice(1).map(r=>r.values.map(c=>c.userEnteredValue.numberValue??c.userEnteredValue.stringValue));return J({replies:[]})}
   if(u.pathname.includes('UploadLog'))return J({updates:{updatedRows:1}});
  }
  if(u.pathname.endsWith('/playlists'))return J({items:[{id:'playlist',snippet:{title:'2026.12'}}]});
@@ -25,6 +27,7 @@ const c=login.headers.get('Set-Cookie');assert.match(c,/HttpOnly; Secure; SameSi
 assert.equal((await call('/api/session','GET',undefined,auth)).status,200);
 assert.equal((await call('/api/roster','GET',undefined,auth)).status,200);
 assert.equal((await call('/api/roster','PUT',{version:'x',members:[]},{...auth,Origin:'https://other.test'})).status,403);
+legacyMode=true;const pre=await (await call('/api/roster','GET',undefined,auth)).json();assert.equal(pre.members.length,2);assert.equal(pre.members[0].kana,'');assert.match(pre.version,/^legacy-/);const migrate=await call('/api/roster','PUT',{version:pre.version,members:pre.members},auth);assert.equal(migrate.status,200);assert.deepEqual((await migrate.json()).members,pre.members);
 const start=await call('/api/uploads/start','POST',{title:'20261215 150①山田',capturedAt:'2026-12-15T16:00:00',menu:'150',block:'short',run:1,personNames:['山田'],mimeType:'video/mp4',fileSize:4},auth);assert.equal(start.status,200);
 const {key}=await start.json();const uh={...auth,'X-Upload-Key':key};
 assert.equal((await call('/api/uploads/status','POST',{},uh)).status,200);
