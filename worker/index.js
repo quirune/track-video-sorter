@@ -56,6 +56,7 @@ export default {async fetch(request,env){
    if(path==='/api/logout'&&request.method==='POST')return json({ok:true},200,{'Set-Cookie':'track_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0'});
    await open(cookie(request),env.SESSION_SECRET,'session');
    if(path==='/api/session'&&request.method==='GET')return json({ok:true});
+   if(path==='/api/channel'&&request.method==='GET'){const d=await gj(Y+'channels?part=snippet&mine=true',env);return json({channels:(d.items||[]).map(c=>({id:c.id,title:c.snippet?.title||''}))})}
    if(path==='/api/roster'&&request.method==='GET'){const {version,members}=await rosterRead(env);return json({version,members})}
    if(path==='/api/roster'&&request.method==='PUT'){const b=await body(request);if(!b||typeof b.version!=='string'||!validateMembers(b.members))throw err(400,'名簿の形式が不正です。');const {version,members}=await rosterWrite(env,b.version,b.members);return json({version,members})}
    if(path==='/api/uploads/start'&&request.method==='POST')return json(await uploadStart(await body(request),env));
@@ -63,6 +64,6 @@ export default {async fetch(request,env){
    return json({error:'APIが見つかりません。'},404)
   }
   if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
-  const assetPath=path.startsWith('/v2/')?path.slice(3):path;const file=ASSETS[assetPath==='/'?'/index.html':assetPath];if(!file)return new Response('Not found',{status:404});return new Response(request.method==='HEAD'?null:file.body,{headers:{...headers,'Content-Type':file.type,'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"}});
+  const assetPath=path.startsWith('/v2/')?path.slice(3):path;const file=ASSETS[assetPath==='/'?'/index.html':assetPath];if(!file)return new Response('Not found',{status:404});return new Response(request.method==='HEAD'?null:file.base64?Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0)):file.body,{headers:{...headers,'Content-Type':file.type,'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"}});
  }catch(e){return json({error:e.status?e.message:'処理に失敗しました。'},e.status||500)}
 }};
