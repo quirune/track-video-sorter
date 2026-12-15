@@ -1,0 +1,66 @@
+// Production Worker. Never commit values for APP_USER, APP_PASSWORD, SESSION_SECRET,
+// GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN or SPREADSHEET_ID.
+const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+const json=(v,s=200,extra={})=>new Response(JSON.stringify(v),{status:s,headers:{...headers,'Content-Type':'application/json; charset=utf-8',...extra}});
+const enc=new TextEncoder(),dec=new TextDecoder(),now=()=>Math.floor(Date.now()/1000);
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const err=(status,message)=>Object.assign(new Error(message),{status});
+async function hash(value){return new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(value)));}
+async function equal(a,b){const x=await hash(String(a)),y=await hash(String(b));let n=0;for(let i=0;i<x.length;i++)n|=x[i]^y[i];return n===0}
+async function key(secret){if(!secret||secret.length<16)throw err(503,'認証設定が不足しています。');return crypto.subtle.importKey('raw',await hash(secret),'AES-GCM',false,['encrypt','decrypt'])}
+async function seal(data,secret){const iv=crypto.getRandomValues(new Uint8Array(12));return b64(iv)+'.'+b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},await key(secret),enc.encode(JSON.stringify(data))))}
+async function open(token,secret,type){try{const [iv,body]=String(token||'').split('.');const p=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv)},await key(secret),unb64(body))));if(p.type!==type||p.exp<=now())throw Error();return p}catch{throw err(401,'ログインまたはアップロードの有効期限が切れました。')}}
+const cookie=r=>r.headers.get('Cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('track_session='))?.slice(14)||'';
+const loginAttempts=new Map(); // Best-effort per isolate; add Cloudflare rate limiting before launch.
+async function body(r,max=300000){if(!r.headers.get('Content-Type')?.includes('application/json'))throw err(415,'JSONが必要です。');let t=await r.text();if(t.length>max)throw err(413,'入力が大きすぎます。');try{return JSON.parse(t)}catch{throw err(400,'不正なJSONです。')}}
+let tokenCache=null;
+async function googleToken(env){const ident=env.GOOGLE_CLIENT_ID+'|'+env.GOOGLE_REFRESH_TOKEN;if(tokenCache?.ident===ident&&tokenCache.exp>now()+60)return tokenCache.token;
+ if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.GOOGLE_REFRESH_TOKEN)throw err(503,'Google連携の設定が不足しています。');
+ const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,refresh_token:env.GOOGLE_REFRESH_TOKEN,grant_type:'refresh_token'})});if(!r.ok)throw err(502,'Google認証に失敗しました。');const j=await r.json();if(!j.access_token)throw err(502,'Google認証に失敗しました。');tokenCache={ident,token:j.access_token,exp:now()+Number(j.expires_in||3600)};return j.access_token}
+async function google(url,env,options={}){const h=new Headers(options.headers||{});h.set('Authorization','Bearer '+await googleToken(env));if(options.body&&typeof options.body==='string')h.set('Content-Type','application/json');return fetch(url,{...options,headers:h})}
+async function gj(url,env,options={}){const r=await google(url,env,options);if(!r.ok)throw err(r.status===429?429:502,'Google APIの処理に失敗しました（'+r.status+'）。');return r.json()}
+const sheets=env=>'https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(env.SPREADSHEET_ID||'');
+const sheetName='MembersV2';
+async function sheetInfo(env){const d=await gj(sheets(env)+'?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)) )'.replaceAll(' ',''),env);return d.sheets?.find(s=>s.properties.title===sheetName)?.properties||null}
+async function rosterRead(env){const info=await sheetInfo(env);if(!info)return {version:'uninitialized',members:[],info:null};const data=await gj(sheets(env)+'/values/'+encodeURIComponent(sheetName+'!A2:D')+'?valueRenderOption=UNFORMATTED_VALUE',env);const members=(data.values||[]).filter(r=>r[0]&&r[1]&&r[2]&&r[3]).map(([id,year,name,kana])=>({id:String(id),year:Number(year),name:String(name),kana:String(kana)}));return {version:b64(await hash(JSON.stringify(members))),members,info}}
+function validateMembers(ms){if(!Array.isArray(ms)||ms.length>1000)return false;const ids=new Set(),keys=new Set();for(const m of ms){if(!m||typeof m.id!=='string'||m.id.length>128||!m.id||ids.has(m.id)||!Number.isInteger(m.year)||m.year<1900||m.year>2200||typeof m.name!=='string'||!m.name.trim()||m.name.length>40||/[\r\n,]/.test(m.name)||typeof m.kana!=='string'||m.kana.length>100||!/^([ぁ-ゖー])+$/u.test(m.kana))return false;const key=m.year+'|'+m.kana;if(keys.has(key))return false;keys.add(key);ids.add(m.id)}return true}
+async function rosterWrite(env,version,ms){const old=await rosterRead(env);if(old.version!==version)throw err(409,'別の端末で名簿が変更されました。再読み込みしてください。');let info=old.info;if(!info){const created=await gj(sheets(env)+':batchUpdate',env,{method:'POST',body:JSON.stringify({requests:[{addSheet:{properties:{title:sheetName,gridProperties:{rowCount:1001,columnCount:4}}}}]})});info=created.replies[0].addSheet.properties}
+ const cell=v=>({userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:String(v)}});
+ const rows=[['id','入学年','表示名','フルネームひらがな'],...ms.map(m=>[m.id,m.year,m.name.trim(),m.kana])].map(r=>({values:r.map(cell)}));
+ const rowCount=Math.max(info.gridProperties?.rowCount||1001,rows.length),requests=[];
+ if(rowCount>(info.gridProperties?.rowCount||0))requests.push({updateSheetProperties:{properties:{sheetId:info.sheetId,gridProperties:{rowCount}},fields:'gridProperties.rowCount'}});
+ requests.push({updateCells:{range:{sheetId:info.sheetId,startRowIndex:0,endRowIndex:rowCount,startColumnIndex:0,endColumnIndex:4},rows,fields:'userEnteredValue'}});
+ await gj(sheets(env)+':batchUpdate',env,{method:'POST',body:JSON.stringify({requests})});return rosterRead(env)}
+const Y='https://www.googleapis.com/youtube/v3/';
+function uploadItem(x){if(!x||typeof x.title!=='string'||!x.title.trim()||x.title.length>100||!Number.isSafeInteger(x.fileSize)||x.fileSize<=0||x.fileSize>256*1024**3||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.capturedAt)||!Number.isFinite(new Date(x.capturedAt).getTime())||!['short','long'].includes(x.block)||typeof x.menu!=='string'||!x.menu.length||x.menu.length>70||!Number.isInteger(x.run)||x.run<1||x.run>99||!Array.isArray(x.personNames)||x.personNames.length>100||x.personNames.some(n=>typeof n!=='string'||n.length>40))throw err(400,'動画情報が不正です。');return {...x,playlistName:x.capturedAt.slice(0,4)+'.'+Number(x.capturedAt.slice(5,7)),mimeType:/^video\/[\w.+-]+$/.test(x.mimeType||'')?x.mimeType:'application/octet-stream'}}
+async function playlist(env,name){let pageToken='';do{const q=new URLSearchParams({part:'id,snippet',mine:'true',maxResults:'50',...(pageToken?{pageToken}:{})});let j=await gj(Y+'playlists?'+q,env);const p=j.items?.find(p=>p.snippet?.title===name);if(p)return p.id;pageToken=j.nextPageToken||''}while(pageToken);return (await gj(Y+'playlists?part=snippet,status',env,{method:'POST',body:JSON.stringify({snippet:{title:name},status:{privacyStatus:'unlisted'}})})).id}
+async function uploadStart(x,env){const item=uploadItem(x);const playlistId=await playlist(env,item.playlistName);const r=await google('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',env,{method:'POST',headers:{'X-Upload-Content-Length':String(item.fileSize),'X-Upload-Content-Type':item.mimeType},body:JSON.stringify({snippet:{title:item.title,description:'',categoryId:'17'},status:{privacyStatus:'unlisted',selfDeclaredMadeForKids:false}})});if(!r.ok)throw err(r.status===429?429:502,'YouTubeアップロードの準備に失敗しました（'+r.status+'）。');const url=r.headers.get('Location');if(!url||new URL(url).protocol!=='https:'||new URL(url).hostname!=='www.googleapis.com')throw err(502,'YouTubeのアップロード先が不正です。');return {key:await seal({type:'upload',exp:now()+86400,url,item,playlistId},env.SESSION_SECRET)}}
+async function uploadResponse(r){if(r.status===308){const m=(r.headers.get('Range')||'').match(/bytes=0-(\d+)/);return {done:false,next:m?Number(m[1])+1:0}}if(!r.ok)throw err(r.status===429||r.status>=500?503:502,'YouTubeへの転送に失敗しました（'+r.status+'）。');const data=await r.json();if(!data.id)throw err(502,'YouTube動画IDがありません。');return {done:true,videoId:data.id}}
+async function uploadProbe(s,env){return uploadResponse(await google(s.url,env,{method:'PUT',redirect:'manual',headers:{'Content-Range':'bytes */'+s.item.fileSize},body:new Uint8Array(0)}))}
+async function uploadChunk(r,s,env){let first=Number(r.headers.get('X-Chunk-Start')),end=Number(r.headers.get('X-Chunk-End')),total=s.item.fileSize;if(!Number.isSafeInteger(first)||!Number.isSafeInteger(end)||first<0||end<=first||end>total||end-first>8*1024**2||(end<total&&(end-first)%(256*1024)!==0))throw err(400,'チャンク範囲が不正です。');const bytes=await r.arrayBuffer();if(bytes.byteLength!==end-first)throw err(400,'チャンクサイズが不正です。');return uploadResponse(await google(s.url,env,{method:'PUT',redirect:'manual',headers:{'Content-Type':s.item.mimeType,'Content-Range':'bytes '+first+'-'+(end-1)+'/'+total},body:bytes}))}
+async function finish(s,env){const done=await uploadProbe(s,env);if(!done.done)throw err(409,'動画の転送が完了していません。');const videoId=done.videoId;const q=new URLSearchParams({part:'id',playlistId:s.playlistId,videoId,maxResults:'50'});const exists=await gj(Y+'playlistItems?'+q,env);if(!exists.items?.length)await gj(Y+'playlistItems?part=snippet',env,{method:'POST',body:JSON.stringify({snippet:{playlistId:s.playlistId,resourceId:{kind:'youtube#video',videoId}}})});const x=s.item;try{await gj(sheets(env)+'/values/'+encodeURIComponent('UploadLog!A:M')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',env,{method:'POST',body:JSON.stringify({values:[[new Date().toISOString(),x.capturedAt,x.capturedAt.slice(0,10),x.personNames.join(''),x.menu,x.run,x.title,x.playlistName,s.playlistId,videoId,'https://youtu.be/'+videoId,'完了','']]})});}catch{return {videoId,warning:'動画とプレイリストは完了しましたが、投稿履歴の記録に失敗しました。'}}return {videoId}}
+export default {async fetch(request,env){
+ const u=new URL(request.url),path=u.pathname;
+ try{
+  if(path.startsWith('/api/')){
+   if(!['GET','HEAD'].includes(request.method)&&request.headers.get('Origin')!==u.origin)throw err(403,'不正な送信元です。');
+   if(path==='/api/login'&&request.method==='POST'){
+    if(!env.APP_USER||!env.APP_PASSWORD||!env.SESSION_SECRET)throw err(503,'認証設定が不足しています。');
+    const ip=request.headers.get('CF-Connecting-IP')||'unknown';for(const [k,v] of loginAttempts)if(v.until<=now())loginAttempts.delete(k);let a=loginAttempts.get(ip)||{count:0,until:now()+600};if(a.count>=8)throw err(429,'しばらく待ってから再試行してください。');a.count++;if(loginAttempts.size<10000||loginAttempts.has(ip))loginAttempts.set(ip,a);
+    const b=await body(request,4096);const goodUser=await equal(b?.user||'',env.APP_USER),goodPassword=await equal(b?.password||'',env.APP_PASSWORD);if(!goodUser||!goodPassword)throw err(401,'IDまたはパスワードが違います。');loginAttempts.delete(ip);
+    const t=await seal({type:'session',exp:now()+30*86400},env.SESSION_SECRET);return json({ok:true},200,{'Set-Cookie':'track_session='+t+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000'});
+   }
+   if(path==='/api/logout'&&request.method==='POST')return json({ok:true},200,{'Set-Cookie':'track_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0'});
+   await open(cookie(request),env.SESSION_SECRET,'session');
+   if(path==='/api/session'&&request.method==='GET')return json({ok:true});
+   if(path==='/api/roster'&&request.method==='GET'){const {version,members}=await rosterRead(env);return json({version,members})}
+   if(path==='/api/roster'&&request.method==='PUT'){const b=await body(request);if(!b||typeof b.version!=='string'||!validateMembers(b.members))throw err(400,'名簿の形式が不正です。');const {version,members}=await rosterWrite(env,b.version,b.members);return json({version,members})}
+   if(path==='/api/uploads/start'&&request.method==='POST')return json(await uploadStart(await body(request),env));
+   if(path.startsWith('/api/uploads/')){const s=await open(request.headers.get('X-Upload-Key'),env.SESSION_SECRET,'upload');if(path==='/api/uploads/chunk'&&request.method==='PUT')return json(await uploadChunk(request,s,env));if(path==='/api/uploads/status'&&request.method==='POST')return json(await uploadProbe(s,env));if(path==='/api/uploads/finish'&&request.method==='POST')return json(await finish(s,env))}
+   return json({error:'APIが見つかりません。'},404)
+  }
+  if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
+  const file=ASSETS[path==='/'?'/index.html':path];if(!file)return new Response('Not found',{status:404});return new Response(request.method==='HEAD'?null:file.body,{headers:{...headers,'Content-Type':file.type,'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"}});
+ }catch(e){return json({error:e.status?e.message:'処理に失敗しました。'},e.status||500)}
+}};

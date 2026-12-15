@@ -1,0 +1,37 @@
+(function(root){'use strict';
+const collator=new Intl.Collator('ja',{numeric:true});
+const time=x=>new Date(x.capturedAt).getTime()||0;
+const day=x=>String(x.capturedAt||'').slice(0,10);
+const blockOrder={short:0,long:1};
+const cmpTime=(a,b)=>time(a)-time(b)||collator.compare(a.name,b.name);
+const unique=a=>[...new Set(a)];
+function sortedMembers(ids,roster){return roster.filter(m=>ids.includes(m.id)).sort((a,b)=>Number(a.year)-Number(b.year)||collator.compare(a.kana||a.name,b.kana||b.name)||collator.compare(a.name,b.name));}
+function normalizeKana(value){return String(value??'').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/\s+/g,'');}
+function matchesMember(member,query){const q=normalizeKana(query);return !q||normalizeKana(member.kana).includes(q)||normalizeKana(member.name).includes(q);}
+function rememberMembers(history,date,ids){if(!date||!ids.length)return history;const next={...history,[date]:unique([...ids,...(Array.isArray(history[date])?history[date]:[])])};const dates=Object.keys(next).sort().reverse();return Object.fromEntries(dates.slice(0,90).map(d=>[d,next[d]]));}
+function recentMembers(history,date,roster,limit=12){const ids=Array.isArray(history[date])?history[date]:[];const map=new Map(roster.map(m=>[m.id,m]));return unique(ids).filter(id=>map.has(id)).slice(0,limit).map(id=>map.get(id));}
+function title(item,roster){const num=Number(item.run)||1;return day(item).replaceAll('-','')+' '+(item.menu||'')+(num<=20&&num>0?String.fromCodePoint(0x245f+num):num)+sortedMembers(item.people||[],roster).map(m=>m.name).join('');}
+function classify(items){
+ const buckets=new Map();
+ for(const x of items){const key=JSON.stringify([day(x),x.block,x.menu]);if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(x);}
+ const ordered=[...buckets.values()].sort((a,b)=>day(a[0]).localeCompare(day(b[0]))||(blockOrder[a[0].block]??2)-(blockOrder[b[0].block]??2)||Math.min(...a.map(time))-Math.min(...b.map(time))||collator.compare(a[0].menu,b[0].menu));
+ const result=[];const estimates={};
+ for(const bucket of ordered){
+  const groups=[];const runs=unique(bucket.map(x=>Number(x.run)||1)).sort((a,b)=>a-b);
+  for(const run of runs){
+   const clips=bucket.filter(x=>(Number(x.run)||1)===run).sort(cmpTime);
+   const previous=groups.length;const assigned=new Map(),used=new Set();
+   const candidates=[];
+   clips.forEach((x,i)=>groups.forEach((g,j)=>{let p=x.people||[],q=g.last.people||[];let overlap=p.filter(v=>q.includes(v)).length;let exact=p.length&&p.length===q.length&&overlap===p.length; if(overlap)candidates.push({i,j,score:(exact?1000:0)+overlap*100+overlap/(p.length+q.length)*10-Math.abs(i-j)});}));
+   candidates.sort((a,b)=>b.score-a.score||a.i-b.i||a.j-b.j);
+   for(const c of candidates)if(!assigned.has(c.i)&&!used.has(c.j)){assigned.set(c.i,c.j);used.add(c.j);}
+   // Remaining videos use shooting-order positions, without pretending uncertain assignments are confirmed.
+   clips.forEach((x,i)=>{if(assigned.has(i))return;let avail=Array.from({length:previous},(_,j)=>j).filter(j=>!used.has(j)).sort((a,b)=>Math.abs(a-i)-Math.abs(b-i)||a-b);let j=avail[0];if(j===undefined){j=groups.length;groups.push({items:[],last:x});}assigned.set(i,j);used.add(j);});
+   clips.forEach((x,i)=>{let j=assigned.get(i),g=groups[j],prior=g.items.length>0,overlap=(x.people||[]).some(v=>(g.last.people||[]).includes(v));estimates[x.id]={group:j+1,uncertain:!(x.people||[]).length||(prior&&!overlap)};g.items.push(x);g.last=x;});
+  }
+  groups.forEach(g=>result.push(...g.items.sort((a,b)=>(Number(a.run)||1)-(Number(b.run)||1)||cmpTime(a,b))));
+ }
+ return {items:result,estimates};
+}
+const api={classify,title,sortedMembers,cmpTime,normalizeKana,matchesMember,rememberMembers,recentMembers};if(typeof module!=='undefined')module.exports=api;else root.TrackSort=api;
+})(typeof globalThis!=='undefined'?globalThis:this);

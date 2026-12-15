@@ -1,0 +1,111 @@
+'use strict';
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STORE='track-sorter-demo-v1';
+const defaults=[];
+let cache;try{cache=JSON.parse(localStorage.getItem(STORE)||'{}')}catch{cache={}}
+let roster=[],items=[],activeId=null,tab='edit',selected=new Set(),estimates={},dragId=null;
+const saved=cache.items||{},savedOrder=cache.order||[];
+// Migrate only the known sample entries from the previous demo, never rewrite a real roster.
+const oldSampleKana={a:'あおき',b:'いしい',c:'さとう',d:'たなか',e:'やまもと',f:'わたなべ'};
+roster=roster.map(m=>{const d=defaults.find(d=>d.id===m.id&&d.name===m.name&&d.year===Number(m.year));return d&&m.kana===oldSampleKana[m.id]?{...m,kana:d.kana}:m});
+let recent=cache.recent&&typeof cache.recent==='object'?cache.recent:{},demoRecent={};
+let sharedVersion=null, sharedStatus='共通名簿を読み込み中…', orderMode=cache.orderMode==='manual'?'manual':'rules';
+const captureDay=x=>String(x?.capturedAt||'').slice(0,10);
+function remember(x,ids=x?.people||[]){if(!x)return;if(x.demo)demoRecent=TrackSort.rememberMembers(demoRecent,captureDay(x),ids);else recent=TrackSort.rememberMembers(recent,captureDay(x),ids);}
+function recentFor(x){return TrackSort.recentMembers(x.demo?demoRecent:recent,captureDay(x),roster);}
+function saveCurrent(){if(tab==='edit'&&current()){remember(current());persist();}}
+
+function persist(){try{const entries={...saved};items.filter(x=>!x.demo).forEach(({file,url,...x})=>entries[x.id]=x);localStorage.setItem(STORE,JSON.stringify({recent,orderMode,items:entries,order:items.filter(x=>!x.demo).map(x=>x.id)}))}catch{notify('下書きを保存できませんでした。')}}
+function notify(s){$('toast').textContent=s||''}
+function dateStr(d=new Date()){const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())}
+function blockLabel(b){return b==='short'?'短短':b==='long'?'短長':'未選択'}
+function shownTitle(x){return x.manualTitle!==null&&x.manualTitle!==undefined?x.manualTitle:TrackSort.title(x,roster)}
+function addFiles(fs){let added=[];for(const f of fs){let id=[f.name,f.size,f.lastModified].join('|');if(items.some(x=>x.id===id))continue;let base={id,name:f.name,capturedAt:dateStr(new Date(f.lastModified||Date.now())),block:'',menu:'',run:1,people:[],manualTitle:null};let draft=saved[id];added.push({...base,...draft,id,name:f.name,file:f,url:URL.createObjectURL(f),demo:false})}if(!added.length){notify('新しい動画はありません。');return}if(!items.length){if(!added.some(x=>savedOrder.includes(x.id)))orderMode='rules';added.sort((a,b)=>{let ai=savedOrder.indexOf(a.id),bi=savedOrder.indexOf(b.id);return ai>=0&&bi>=0?ai-bi:ai>=0?-1:bi>=0?1:TrackSort.cmpTime(a,b)})}else added.sort(TrackSort.cmpTime);if(sharedVersion!==null)added.forEach(x=>x.people=(x.people||[]).filter(id=>roster.some(m=>m.id===id)));items.push(...added);activeId=added[0].id;tab='edit';persist();render();notify(added.length+'本追加しました。')}
+function demo(){if(items.length&&!confirm('現在の一覧をサンプルに切り替えますか？'))return;items.forEach(x=>x.url&&URL.revokeObjectURL(x.url));const specs=[['short','150',1,['a','b']],['short','150',1,['c','d']],['long','300',1,['e','f']],['short','150',2,['a','b']],['short','150',2,[]],['long','300',2,['e','f']],['short','150',3,['a','c']],['short','150',3,['b','d']],['short','100',1,['a','b']],['short','100',1,['c','d']]];const demoIds=Object.fromEntries(['a','b','c','d','e','f'].map((id,i)=>[id,roster[i]?.id]));items=specs.map(([block,menu,run,people],i)=>({id:'sample-'+i,name:'sample_'+String(i+1).padStart(2,'0')+'.mp4',capturedAt:'2026-12-15T16:'+String(i*2).padStart(2,'0')+':00',block,menu,run,people:people.map(id=>demoIds[id]).filter(Boolean),manualTitle:null,demo:true}));activeId=items[0].id;tab='edit';selected.clear();estimates={};demoRecent={};orderMode='rules';render();notify('サンプル10本を読み込みました。')}
+function current(){return items.find(x=>x.id===activeId)||items[0]}
+function invalidate(){estimates={}}
+function update(x,k,v){x[k]=v;invalidate();persist();renderTitle(x)}
+function renderTitle(x){if($('titleInput')&&document.activeElement!==$('titleInput'))$('titleInput').value=shownTitle(x)}
+function render(){if(!items.length)activeId=null;else if(!items.some(x=>x.id===activeId))activeId=items[0].id;$('count').textContent=items.length+'本';document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});['edit','list','roster'].forEach(t=>$(t).hidden=t!==tab);if(tab==='edit')renderEdit();if(tab==='list')renderList();if(tab==='roster')renderRoster()}
+function renderEdit(){let x=current();if(!x){$('edit').innerHTML='<div class="empty">動画を選択すると、ここで内容を設定できます。</div>';return}let i=items.indexOf(x);$('edit').innerHTML=`<div class="row between section-header"><span class="pager"><strong>${i+1}</strong> / ${items.length}本</span><button id="deleteCurrent" class="danger">削除</button></div><div class="grid"><div class="preview">${x.url?'<video controls playsinline preload="metadata" src="'+esc(x.url)+'"></video>':'<div class="no-video">サンプル動画<br>実際のファイルはありません</div>'}<p class="muted">${esc(x.name)}</p><div class="field"><label for="capture">撮影日時</label><input id="capture" type="datetime-local" step="1" value="${esc(x.capturedAt)}"></div></div><div><div class="field"><div class="label">ブロック</div><div class="chips" id="blocks">${[['short','短短'],['long','短長']].map(([v,t])=>'<button data-block="'+v+'" aria-pressed="'+(x.block===v)+'">'+t+'</button>').join('')}</div></div><div class="field"><label for="menu">距離・練習メニュー</label><input id="menu" list="menus" placeholder="例：150" value="${esc(x.menu)}"><datalist id="menus">${[...new Set(items.map(a=>a.menu).filter(Boolean))].map(m=>'<option value="'+esc(m)+'">').join('')}</datalist></div><div class="field"><div class="label">何本目</div><div class="chips" id="runs">${Array.from({length:10},(_,n)=>'<button data-run="'+(n+1)+'" aria-pressed="'+(x.run===n+1)+'">'+(n+1)+'</button>').join('')}<input id="runOther" type="number" min="1" max="99" aria-label="本数の直接入力" value="${x.run}" style="width:68px;padding:5px"></div></div><div class="field"><div class="row between"><span class="label">選手（任意）</span><button id="clearPeople">全解除</button></div><input id="searchPeople" placeholder="ひらがなで検索" aria-label="フルネームをひらがなで検索"><div class="chips" id="people" style="margin-top:8px"></div></div><div class="field"><div class="row between"><label for="titleInput">タイトル</label><button id="autoTitle">自動生成</button></div><input id="titleInput" class="title-box" value="${esc(shownTitle(x))}"></div><div class="row"><button id="copyPrevious" ${i===0?'disabled':''}>前の動画の設定を引き継ぐ</button></div></div></div><div class="footer"><button id="prev" ${i===0?'disabled':''}>前へ</button><button id="goList">一覧</button><button id="next" class="primary">${i===items.length-1?'一覧へ':'次へ'}</button></div>`;
+ let recentSnapshot=recentFor(x).map(m=>m.id);
+ function peopleRender(){
+   const q=$('searchPeople').value.trim();
+   const matches=TrackSort.sortedMembers(roster.map(m=>m.id),roster).filter(m=>TrackSort.matchesMember(m,q));
+   const byId=new Map(matches.map(m=>[m.id,m]));
+   const recentPeople=recentSnapshot.map(id=>byId.get(id)).filter(Boolean);
+   const rest=matches.filter(m=>!recentSnapshot.includes(m.id));
+   const button=m=>{const duplicate=roster.filter(n=>n.name===m.name).length>1;return '<button data-person="'+esc(m.id)+'" aria-pressed="'+x.people.includes(m.id)+'" title="'+esc(m.year)+'年度 '+esc(m.kana)+'">'+esc(m.name)+(duplicate||q?'<small>'+esc(m.kana)+(duplicate?' · '+esc(m.year):'')+'</small>':'')+'</button>'};
+   const group=(name,ms)=>ms.length?'<div class="person-section"><div class="person-label">'+name+'</div><div class="chips">'+ms.map(button).join('')+'</div></div>':'';
+   $('people').className='person-groups';
+   $('people').innerHTML=matches.length?(q?group('検索結果',[...recentPeople,...rest]):group('最近選択した選手',recentPeople)+group(recentPeople.length?'その他の選手':'全選手',rest)):'<span class="muted">該当する選手がいません。</span>';
+   $('people').querySelectorAll('button').forEach(b=>b.onclick=()=>{const id=b.dataset.person;const adding=!x.people.includes(id);x.people=adding?[...x.people,id]:x.people.filter(v=>v!==id);if(adding)remember(x,[id]);invalidate();persist();peopleRender();renderTitle(x)});
+ }
+ peopleRender();$('searchPeople').oninput=peopleRender;$('clearPeople').onclick=()=>{x.people=[];invalidate();persist();peopleRender();renderTitle(x)};$('capture').onchange=e=>{if(e.target.value){update(x,'capturedAt',e.target.value);recentSnapshot=recentFor(x).map(m=>m.id);peopleRender()}};$('menu').oninput=e=>update(x,'menu',e.target.value.trim());$('blocks').querySelectorAll('button').forEach(b=>b.onclick=()=>{update(x,'block',b.dataset.block);$('blocks').querySelectorAll('button').forEach(c=>c.setAttribute('aria-pressed',String(c===b)))});function setRun(n){if(!Number.isInteger(n)||n<1||n>99)return;update(x,'run',n);$('runOther').value=n;$('runs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.run)===n)))}$('runs').querySelectorAll('button').forEach(b=>b.onclick=()=>setRun(Number(b.dataset.run)));$('runOther').onchange=e=>setRun(Number(e.target.value));$('titleInput').oninput=e=>{x.manualTitle=e.target.value;persist()};$('autoTitle').onclick=()=>{x.manualTitle=null;persist();$('titleInput').value=shownTitle(x)};$('copyPrevious').onclick=()=>{let prev=items[i-1];if(!prev)return;Object.assign(x,{people:[...prev.people],block:prev.block,menu:prev.menu,run:prev.run,manualTitle:null});remember(x);invalidate();persist();renderEdit()};$('prev').onclick=()=>{remember(x);persist();activeId=items[i-1].id;renderEdit()};$('next').onclick=()=>{remember(x);persist();if(i===items.length-1){tab='list';render()}else{activeId=items[i+1].id;renderEdit()}};$('goList').onclick=()=>{remember(x);persist();tab='list';render()};$('deleteCurrent').onclick=()=>remove([x.id])}
+function remove(ids){if(!confirm(ids.length+'本を一覧から削除しますか？'))return;items.filter(x=>ids.includes(x.id)).forEach(x=>x.url&&URL.revokeObjectURL(x.url));items=items.filter(x=>!ids.includes(x.id));ids.forEach(id=>selected.delete(id));invalidate();persist();render()}
+function move(from,to){if(from===to||from<0||to<0||to>=items.length)return;const [x]=items.splice(from,1);items.splice(to,0,x);orderMode='manual';persist();renderList()}
+function renderList(){if(orderMode==='rules'&&items.length){const out=TrackSort.classify(items);items=out.items;estimates=out.estimates;persist()}if(!items.length){$('list').innerHTML='<div class="empty">動画がありません。</div>';return}const rosterButtons=roster.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'（'+esc(m.kana)+'）</option>').join('');$('list').innerHTML=`<div class="row between actions"><span class="muted">${orderMode==='rules'?'投稿ルール順（自動）':'手動で調整中'}</span>${orderMode==='manual'?'<button id="sortRules">自動順に戻す</button>':''}</div><div class="row between"><label><input type="checkbox" id="all" ${items.every(x=>selected.has(x.id))?'checked':''}> 全選択</label><span class="muted">${selected.size}本選択</span></div><div id="batch" class="batch" ${selected.size?'':'hidden'}><div class="label">選択した動画を一括変更</div><div class="row"><select id="batchBlock" aria-label="ブロック"><option value="">ブロック変更なし</option><option value="short">短短</option><option value="long">短長</option></select><input id="batchMenu" placeholder="距離（空欄は変更なし）"><input id="batchRun" type="number" min="1" max="99" placeholder="本数"><select id="batchPerson" aria-label="追加する選手"><option value="">選手追加なし</option>${rosterButtons}</select><button id="apply" class="primary">適用</button><button id="deleteSelected" class="danger">削除</button></div></div><div class="list">${items.map((x,i)=>{let e=estimates[x.id];return '<div class="item" data-id="'+esc(x.id)+'" draggable="true"><input type="checkbox" aria-label="'+(i+1)+'本目を選択" '+(selected.has(x.id)?'checked':'')+'><span class="grip" title="ドラッグで移動">⋮⋮</span><div class="main"><strong>'+esc(shownTitle(x))+'</strong><div class="meta">'+esc(x.capturedAt.replace('T',' '))+'　'+blockLabel(x.block)+(e?'　'+e.group+'組'+(e.uncertain?'（推定）':''):'')+(!x.people.length?'　選手未選択':'')+'</div><div class="meta">'+esc(x.name)+'</div></div><div class="tools"><button data-act="up" aria-label="上へ" '+(i===0?'disabled':'')+'>↑</button><button data-act="down" aria-label="下へ" '+(i===items.length-1?'disabled':'')+'>↓</button><button data-act="edit">編集</button></div></div>'}).join('')}</div><p id="summary" class="notice" style="margin-top:14px">${items.filter(x=>!x.block||!x.menu).length?'ブロック・メニュー未入力の動画があります。':'ブロック・メニュー入力済み。'} 推定の組は確認して調整してください。</p><div class="upload-row"><button id="upload" class="primary">${items.length}本をアップロード</button></div>`;
+ if($('sortRules'))$('sortRules').onclick=()=>{orderMode='rules';renderList();notify('投稿ルール順に戻しました。')};$('all').onchange=e=>{selected=new Set(e.target.checked?items.map(x=>x.id):[]);renderList()};$('apply').onclick=()=>{let b=$('batchBlock').value,m=$('batchMenu').value.trim(),r=Number($('batchRun').value),p=$('batchPerson').value;items.filter(x=>selected.has(x.id)).forEach(x=>{if(b)x.block=b;if(m)x.menu=m;if(Number.isInteger(r)&&r>0&&r<=99)x.run=r;if(p&&!x.people.includes(p)){x.people.push(p);remember(x,[p])}});invalidate();persist();renderList();notify('一括変更しました。')};$('deleteSelected').onclick=()=>remove([...selected]);$('list').querySelectorAll('.item').forEach((el,i)=>{let id=el.dataset.id;el.querySelector('input').onchange=e=>{e.target.checked?selected.add(id):selected.delete(id);renderList()};el.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(b.dataset.act==='edit'){activeId=id;tab='edit';render()}else move(i,i+(b.dataset.act==='up'?-1:1))});el.ondragstart=e=>{dragId=id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',id);el.classList.add('dragging')};el.ondragover=e=>{e.preventDefault();el.classList.add('target')};el.ondragleave=()=>el.classList.remove('target');el.ondragend=()=>{dragId=null;el.classList.remove('dragging');document.querySelectorAll('.target').forEach(n=>n.classList.remove('target'))};el.ondrop=e=>{e.preventDefault();let from=items.findIndex(x=>x.id===dragId);dragId=null;move(from,i)}});$('upload').onclick=()=>{const missing=items.find(x=>!x.block||!x.menu||!String(shownTitle(x)).trim());if(missing){notify('ブロック・メニュー・タイトルの未入力があります。');activeId=missing.id;tab='edit';render();return}if(items.some(x=>!x.file)){notify('動画ファイルを選び直してください。');return}if(confirm(items.length+'本をYouTubeに限定公開で投稿します。開始しますか？'))startUploads()}}
+
+async function loadSharedRoster(){
+ try{const r=await fetch('/api/roster',{cache:'no-store'});if(!r.ok)throw new Error('共通名簿の取得に失敗しました。');const data=await r.json();if(typeof data.version!=='string'||!Array.isArray(data.members))throw new Error('共通名簿の形式が不正です。');sharedVersion=data.version;if(data.members!==null){roster=data.members;items.forEach(x=>x.people=x.people.filter(id=>roster.some(m=>m.id===id)));persist()}sharedStatus=data.version==='uninitialized'?'共通名簿は未登録です。保存すると全端末に反映されます。':'共通名簿を取得しました。';render();}catch(e){sharedVersion=null;sharedStatus='共通名簿に接続できません。再読み込みしてください。';if(tab==='roster')renderRoster();}}
+function renderRoster(){
+ $('roster').innerHTML='<h2>名簿登録</h2><p class="notice">入学年,表示名,フルネームひらがな</p><textarea id="rosterData" spellcheck="false" placeholder="2025,山田,やまだはなこ">'+esc(roster.map(m=>[m.year,m.name,m.kana].join(',')).join('\n'))+'</textarea><div class="roster-status" id="rosterStatus">'+esc(sharedStatus)+'</div><div class="row section-header"><button id="saveRoster" class="primary" '+(sharedVersion===null?'disabled':'')+'>共通名簿に保存</button><button id="reloadRoster">再読み込み</button></div>';
+ $('reloadRoster').onclick=()=>{if(confirm('編集中の名簿を破棄して共通名簿を読み込みますか？'))loadSharedRoster()};
+ $('saveRoster').onclick=async()=>{
+  if(sharedVersion===null)return;
+  const text=$('rosterData').value.trim();
+  const rows=text?text.split(/\r?\n/).filter(l=>l.trim()).map(l=>l.split(',').map(v=>v.trim())):[];
+  const cleaned=rows.map(([year,name,kana])=>({year:Number(year),name,kana:TrackSort.normalizeKana(kana)}));
+  const invalid=rows.findIndex((r,i)=>r.length!==3||!/^\d{4}$/.test(r[0])||!cleaned[i].name||!/^([ぁ-ゖー])+$/u.test(cleaned[i].kana));
+  if(invalid>=0){notify((invalid+1)+'行目の入学年・表示名・フルネームひらがなを確認してください。');return}
+  const keys=cleaned.map(m=>m.year+'|'+m.kana);if(new Set(keys).size!==keys.length){notify('入学年・フルネームが同じ選手が重複しています。');return}
+  if(!cleaned.length&&!confirm('共通名簿を空にしますか？'))return;
+  const next=cleaned.map(m=>({...m,id:roster.find(n=>Number(n.year)===m.year&&TrackSort.normalizeKana(n.kana)===m.kana)?.id||crypto.randomUUID()}));
+  const button=$('saveRoster');button.disabled=true;$('rosterStatus').textContent='保存中…';
+  try{const res=await fetch('/api/roster',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:sharedVersion,members:next})});
+   if(res.status===409){notify('別の端末で名簿が更新されています。再読み込みしてから編集してください。');$('rosterStatus').textContent='保存できませんでした。';return}
+   if(!res.ok)throw new Error('共通名簿を保存できませんでした。');
+   const data=await res.json();sharedVersion=data.version;roster=data.members;items.forEach(x=>x.people=x.people.filter(id=>roster.some(m=>m.id===id)));invalidate();persist();sharedStatus='共通名簿に保存しました。';if(tab==='roster')renderRoster();notify('共通名簿を保存しました。');
+  }catch(e){notify(e.message||'共通名簿の保存に失敗しました。');if($('rosterStatus'))$('rosterStatus').textContent='保存できませんでした。';}finally{if($('saveRoster'))$('saveRoster').disabled=sharedVersion===null;}
+ };
+}
+
+$('add').onclick=()=>$('files').click();$('files').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{saveCurrent();tab=b.dataset.tab;notify('');render()});render();
+
+async function prodApi(path,method='GET',data,extra={}){
+ const options={method,credentials:'same-origin',headers:{...extra}};
+ if(data!==undefined){if(data instanceof Blob)options.body=data;else{options.headers['Content-Type']='application/json';options.body=JSON.stringify(data)}}
+ const r=await fetch(path,options);let j;try{j=await r.json()}catch{throw Error('サーバーの応答を確認できません。')}if(!r.ok){const e=Error(j.error||'通信エラー');e.status=r.status;throw e}return j;
+}
+function showLogin(message=''){$('loginScreen').hidden=false;$('main').hidden=true;$('loginError').textContent=message;}
+async function loggedIn(){$('loginScreen').hidden=true;$('main').hidden=false;await loadSharedRoster()}
+$('loginForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;$('loginError').textContent='確認中…';try{await prodApi('/api/login','POST',{user:$('loginUser').value,password:$('loginPassword').value});$('loginPassword').value='';await loggedIn()}catch(e){showLogin(e.message)}finally{b.disabled=false}};
+$('logout').onclick=async()=>{if(uploadRunning)return;try{await prodApi('/api/logout','POST',{});location.reload()}catch(e){notify(e.message)}};
+prodApi('/api/session').then(loggedIn).catch(()=>showLogin());
+let uploadJobs=[],uploadRunning=false;
+function drawUpload(){
+ $('uploadRows').innerHTML=uploadJobs.map(j=>'<div class="upload-progress"><strong>'+esc(j.item.title)+'</strong><progress value="'+j.progress+'" max="100"></progress><p class="muted">'+esc(j.status)+(j.videoId?' <a target="_blank" rel="noopener" href="https://youtu.be/'+encodeURIComponent(j.videoId)+'">YouTubeで確認</a>':'')+'</p></div>').join('');
+ $('uploadStatus').textContent=uploadJobs.filter(j=>j.done).length+' / '+uploadJobs.length+'本 完了';
+ $('retryUpload').hidden=uploadRunning||uploadJobs.every(j=>j.done);$('backUpload').hidden=uploadRunning;
+}
+function startUploads(){
+ if(uploadJobs.some(j=>!j.done)&&!confirm('前回の中断状態を破棄しますか？ 重複投稿防止のため、通常は「再開」を使ってください。'))return;
+ uploadJobs=[...items].reverse().map(x=>({file:x.file,item:{title:shownTitle(x),capturedAt:x.capturedAt,block:x.block,menu:x.menu,run:x.run,personNames:TrackSort.sortedMembers(x.people,roster).map(m=>m.name),fileSize:x.file.size,mimeType:x.file.type},progress:0,status:'待機中',key:null,done:false}));
+ for(const id of ['edit','list','roster'])$(id).hidden=true;$('uploadScreen').hidden=false;document.querySelector('nav').hidden=true;document.querySelector('.actions').hidden=true;runUploads();
+}
+async function runUploads(){
+ if(uploadRunning)return;uploadRunning=true;drawUpload();
+ for(const j of uploadJobs){if(j.done)continue;try{
+  j.status='準備中';drawUpload();if(!j.key)j.key=(await prodApi('/api/uploads/start','POST',j.item)).key;
+  const h={'X-Upload-Key':j.key};let state=await prodApi('/api/uploads/status','POST',{},h),offset=state.next||0;
+  while(!state.done&&offset<j.file.size){const end=Math.min(offset+8*1024*1024,j.file.size);j.status='アップロード中';j.progress=Math.round(offset/j.file.size*100);drawUpload();let response,lastError;
+   for(let attempt=0;attempt<3;attempt++){try{response=await prodApi('/api/uploads/chunk','PUT',j.file.slice(offset,end),{...h,'X-Chunk-Start':String(offset),'X-Chunk-End':String(end)});break}catch(e){lastError=e;try{response=await prodApi('/api/uploads/status','POST',{},h);if(response.done||response.next>offset)break;response=null}catch{}if(attempt<2)await new Promise(r=>setTimeout(r,1000*(attempt+1)))}}
+   if(!response)throw lastError||Error('転送に失敗しました。');state=response;if(!state.done&&!(state.next>offset))throw Error('転送が進みませんでした。');offset=state.next||j.file.size;
+  }
+  j.progress=100;j.status='プレイリストに追加中';drawUpload();const result=await prodApi('/api/uploads/finish','POST',{},h);j.videoId=result.videoId;j.done=true;j.status=result.warning||'完了';drawUpload();
+ }catch(e){j.status=e.message||'失敗しました。';drawUpload();break}}
+ uploadRunning=false;drawUpload();
+}
+$('retryUpload').onclick=runUploads;$('backUpload').onclick=()=>{if(uploadRunning)return;if(uploadJobs.some(j=>!j.done)){drawUpload();notify('中断した投稿は再開してください。');return}items.forEach(x=>x.url&&URL.revokeObjectURL(x.url));items=[];selected.clear();uploadJobs=[];orderMode='rules';persist();$('uploadScreen').hidden=true;document.querySelector('nav').hidden=false;document.querySelector('.actions').hidden=false;tab='list';render()};
+window.addEventListener('beforeunload',e=>{if(uploadRunning||uploadJobs.some(j=>!j.done)){e.preventDefault();e.returnValue=''}});
