@@ -1,22 +1,90 @@
-# 練習動画アップローダー
+# 練習動画アップローダー | Track Video Uploader
 
-陸上部向けの動画整理・投稿ツール。スマホ・PCのブラウザから撮影動画を選び、ブロック・距離・本数・選手を設定し、投稿ルール順でYouTubeへ限定公開投稿する。
+陸上競技部の練習動画を、投稿ルールに沿って整理し、YouTubeへまとめて投稿するWebアプリです。
 
-## 運用・引き継ぎ
+A browser-based tool for organizing track and field practice videos according to team posting rules and uploading them to YouTube.
 
-- 静的HTML/CSS/JavaScript + Cloudflare Worker。node 22以上で `node scripts/build.mjs`、`node test-sort.js`、`node test-worker.mjs`。
-- 既存Workerの環境変数・秘密（値はGitHubに置かない）: APP_USER, APP_PASSWORD, SESSION_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, SPREADSHEET_ID。
-- 既存のGoogleスプレッドシートに新しい `MembersV2` シートを作成して名簿保存。旧Membersは書き換えない。名簿の入力は 入学年,表示名,ふりがな。UploadLogに投稿記録を追記。
-- 動画は8MiBずつ転送、順次アップロード。YouTubeは限定公開。月ごとのプレイリストは YYYY.M。表示順が新しい順であることをYouTube Studioで確認する。画面の下から順にアップロードして表示順を維持する。
-- 本番前: ログインAPIのCloudflareレート制限、Google OAuthの有効性、選手名簿、動画1本による投稿・プレイリスト・ログ確認、スマホ動作確認。秘密は変更しない。録画データや選手名簿はリポジトリに置かない。
-- Cloudflareにて既存Workerの秘密・バインディングを保持し、まず新バージョンをアップロード（本番に配信しない）。Version URLで認証と名簿を試し、テスト動画の投稿は部の了承を得て行う。確認後に本番へ配信し、問題時は元のバージョンにロールバック。
-- `wrangler versions upload` は既存の資産構成を変える可能性があるため、既存設定の保持・確認後に使用。GitHub の main ブランチに対して Workers Builds の自動公開を設定。Wrangler のカスタムビルドでテストを実行し、成功時にデプロイする。プレビューの自動ビルドは無効。
-- 名簿の更新は版の確認で古い内容の上書きを防ぐが、Google Sheets上の完全な同時書き込みは厳密な排他制御ではない。管理者が順に編集すること。送信中はタブを閉じない。中断再開は現在の画面を保持して利用する。
+**[アプリを開く / Open the app](https://track-video-sorter.track-video-sorter.workers.dev/)** — 部員用ログインが必要です / Team login required.
 
-旧静的アセットが残っているCloudflareの候補版では、バージョンURLの末尾に /v2/ を付けて新UIを確認する。本番は wrangler.jsonc の assets.run_worker_first を true に設定し、ルートで新UIを配信する。
+## 日本語
 
-MembersV2 が未作成の場合は認証後に旧 Members の入学年・名前を読み込み、ふりがな空欄で表示する。共通名簿に保存すると MembersV2 に移行し、旧表は変更しない。ふりがな未入力の同学年選手は表示名順で暫定ソートする。
+### 主な機能
 
-入学年は数値の昇順（0、1等の例外も含む）。未入力・非数値は末尾。
+- スマートフォン・PCから複数の動画を選択し、撮影日時・練習ブロック・距離・本数・選手を設定
+- 投稿ルールに沿ったタイトル生成と自動並べ替え。必要に応じて手動調整
+- 選手名の入力は任意。名前がない動画は同じメニュー内の撮影順から組を推定
+- ふりがな検索と、同じ練習日に確定した選手の履歴を上限なしで優先表示
+- Google Sheetsで共通の選手名簿を管理
+- YouTubeへ限定公開で順次投稿し、月別プレイリストに登録
 
-選手候補は最近選んだ6人までを優先、選択中の選手と名簿先頭を含め通常12人まで。検索は全員が対象。
+### 投稿ルール
+
+タイトル形式：`yyyymmdd 距離本数名前`（例：`20260305 150①山田佐藤`）。
+
+短短 → 短長、メニュー実施順、組の順、組内の本数順で整理します。組の順は各組の1本目の撮影時刻を基準とし、メンバーが変わった場合もできるだけ連続するように推定します。組の推定結果は投稿前に確認できます。
+
+タイトル内の選手名は入学年の数値が小さい順、同学年はふりがなの五十音順です。ふりがなが未登録の場合は表示名で暫定的に並べます。
+
+### 使い方
+
+1. ログインし、動画をまとめて選択する。
+2. 各動画のブロック・距離・本数・選手を設定する。
+3. 「前へ」「次へ」や一覧への移動で選手を確定。同日の確定済み履歴が次の動画で優先される。
+4. 一覧・並べ替えで内容と順番を確認し、アップロードする。
+
+名簿の登録形式は1人1行の `入学年,表示名,ふりがな`。同姓の場合は識別できる表示名を使えます。名簿は全端末共通ですが、仕分けの下書きと選手候補の履歴は端末・ブラウザごとに保存されます。
+
+## English
+
+### Features
+
+- Select multiple practice videos on mobile or desktop and annotate the capture time, training group, distance, repetition and athletes.
+- Generate video titles automatically and arrange videos by team posting rules, with manual adjustments available.
+- Athlete selection is optional; missing groups are inferred from capture order within the same workout.
+- Search the roster by phonetic name and prioritize all athletes confirmed on the same practice date, without a fixed history limit.
+- Manage a shared roster in Google Sheets.
+- Upload videos to YouTube as unlisted and add them to monthly playlists.
+
+### Posting rules
+
+Title format: `yyyymmdd distance(repetition)athletes`, e.g. `20260305 150①山田佐藤`.
+
+Short-sprint workouts precede long-sprint workouts. Videos are grouped by workout execution order, then by group order and repetition. Group order follows the capture time of each group's first repetition. When group membership changes, the sorter tries to keep related videos consecutive. Review inferred groups before uploading.
+
+Athlete names in titles are ordered by ascending enrollment-year value and then Japanese phonetic order within the same year. Display names provide a fallback when phonetic readings are missing.
+
+### Usage
+
+1. Sign in and select videos.
+2. Set the training group, distance, repetition and optional athletes.
+3. Navigate to another video or the list to confirm selections. Confirmed athletes from that practice date appear first on subsequent videos.
+4. Review the ordered list and upload.
+
+Roster rows use `enrollment year,display name,phonetic name`. Use distinguishable display names for athletes with the same surname. The roster is shared; drafts and candidate history are stored in the current browser.
+
+## Development / 開発・引き継ぎ
+
+**Stack:** Vanilla HTML/CSS/JavaScript, Cloudflare Workers, Google Sheets API, YouTube Data API v3.
+
+Node.js 22+:
+
+```sh
+node scripts/build.mjs
+node test-sort.js
+node test-worker.mjs
+```
+
+- `web/` — frontend and sorting logic / フロントエンド・並べ替え
+- `worker/` — authentication, roster and resumable upload API / 認証・名簿・アップロードAPI
+- `scripts/build.mjs` — bundle embedded frontend assets / フロントエンドのバンドル
+- `wrangler.jsonc` — deployment configuration / デプロイ設定
+
+Cloudflare Workers Builds deploys the `main` branch automatically after the configured build and tests pass. Preview builds are disabled. / mainへの更新はテスト成功後に自動公開されます。プレビュービルドは無効です。
+
+### Operations / 運用
+
+- Keep credentials and OAuth tokens in Cloudflare Worker secrets, never in GitHub. / 秘密情報・選手名簿・動画はリポジトリに保存しない。
+- Required secrets: `APP_USER`, `APP_PASSWORD`, `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `SPREADSHEET_ID`.
+- Shared roster: `MembersV2`; legacy `Members` is imported only when necessary, without changes to the original sheet. Upload records: `UploadLog`. / 名簿の同時編集は避けること。
+- Uploads use 8 MiB chunks and run sequentially. Monthly playlists use `YYYY.M`. Confirm newest-first playlist ordering in YouTube Studio. / 送信中はタブを閉じず、中断時は画面内の再開を使う。
+- Before a release, verify login, roster access, upload and playlist placement on a test video with team approval, and mobile usability. Roll back in Cloudflare if needed. / 本番の実投稿テストは部の了承のもとで行い、必要に応じてロールバックする。
