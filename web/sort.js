@@ -20,17 +20,25 @@ function recentMembers(history,date,roster,excludeId){
  const map=new Map(roster.map(m=>[m.id,m]));
  return unique(history.filter(entry=>entry.date===date&&entry.id!==excludeId).flatMap(entry=>entry.people)).filter(id=>map.has(id)).map(id=>map.get(id));
 }
-function visibleMembers(roster,recentIds,selectedIds,query='',limit=12){
- const matches=sortedMembers(roster.map(m=>m.id),roster).filter(m=>matchesMember(m,query));
+// Candidate order is independent of the seniority order used in titles and the roster.
+function compareCandidates(a,b){
+ const ay=yearRank(a.year),by=yearRank(b.year);
+ const yearOrder=ay===by?0:ay===Infinity?1:by===Infinity?-1:by-ay;
+ return yearOrder||collator.compare(a.kana||a.name,b.kana||b.name)||collator.compare(a.name,b.name);
+}
+function visibleMembers(roster,recentIds,selectedIds,query='',limit=20){
+ const matches=roster.filter(m=>matchesMember(m,query)).sort(compareCandidates);
  const byId=new Map(matches.map(m=>[m.id,m]));
  const recent=unique(recentIds||[]).map(id=>byId.get(id)).filter(Boolean);
- const chosen=unique(selectedIds||[]).map(id=>byId.get(id)).filter(Boolean);
- if(String(query).trim()){const ids=new Set(recent.map(m=>m.id));return {recent,rest:matches.filter(m=>!ids.has(m.id))}}
- const shownRecent=recent;
- const ids=new Set(shownRecent.map(m=>m.id));
- const rest=chosen.filter(m=>!ids.has(m.id));rest.forEach(m=>ids.add(m.id));
- for(const m of matches){if(ids.size>=limit)break;if(!ids.has(m.id)){rest.push(m);ids.add(m.id)}}
- return {recent:shownRecent,rest};
+ const recentSet=new Set(recent.map(m=>m.id));
+ if(String(query).trim())return {recent:recent.sort(compareCandidates),rest:matches.filter(m=>!recentSet.has(m.id))};
+ // Keep selected athletes visible, then fill the remaining slots from the full
+ // confirmed history (most recent confirmations first), then the general roster.
+ const ids=new Set(unique(selectedIds||[]).filter(id=>byId.has(id)));
+ for(const m of recent){if(ids.size>=limit)break;ids.add(m.id)}
+ for(const m of matches){if(ids.size>=limit)break;ids.add(m.id)}
+ const visible=matches.filter(m=>ids.has(m.id));
+ return {recent:visible.filter(m=>recentSet.has(m.id)),rest:visible.filter(m=>!recentSet.has(m.id))};
 }
 function title(item,roster){const num=Number(item.run)||1;return day(item).replaceAll('-','')+' '+(item.menu||'')+(num<=20&&num>0?String.fromCodePoint(0x245f+num):num)+sortedMembers(item.people||[],roster).map(m=>m.name).join('');}
 function classify(items){

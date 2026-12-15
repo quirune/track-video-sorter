@@ -34,7 +34,7 @@ Check the preview and enter the capture time, training block (short or long spri
 
 <img src="docs/screenshots/03-sort-video.png" alt="仕分け画面例：プレビュー、メニュー、本数、選手、タイトル / Classification screen example" width="820">
 
-- **選手の検索:** ふりがなで検索できます。同じ練習日に確定した選手が履歴として優先され、履歴の人数制限はありません。 / Search by phonetic name. Confirmed athletes from that date appear first, with no fixed history limit.
+- **選手の検索:** ふりがなで検索できます。同じ練習日に確定した選手を履歴として優先し、通常は履歴とその他候補を合わせて20人まで表示します。各グループ内は入学年が大きい順（同学年は五十音順）です。検索は全名簿が対象で、選択中の選手は候補から消えません。 / Search the full roster by phonetic name. Confirmed athletes from that date appear first; the default display shows up to 20 athletes across both groups, ordered by descending enrollment year and then Japanese phonetic order within each group. Selected athletes remain visible.
 - **入力の確定:** 「次へ」「前へ」または「一覧」で確定します。誤って選んで確定前に解除した選手は履歴に入りません。 / Navigate to another video or the list to confirm; deselected athletes are not added to history before confirmation.
 - **引き継ぎ:** 同じ組・メニューなら「前の動画の設定を引き継ぐ」で入力を省略し、本数などを必要に応じて修正できます。 / Copy the previous video's settings and adjust as needed.
 - **タイトル:** 自動生成されます。必要であれば直接編集し、「自動生成」で元に戻せます。 / Titles are generated automatically and can be edited or reset.
