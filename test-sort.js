@@ -15,3 +15,5 @@ assert.deepEqual(recentMembers(history,'2026-12-16',people).map(m=>m.id),['b']);
 assert.deepEqual(recentMembers(history,'2026-12-17',people),[]);
 assert.deepEqual(sortedMembers(['a','b','c'],people).map(m=>m.id),['b','a','c']);
 console.log('roster and daily recent selection tests passed');
+
+const special=[{id:'y',year:2021,name:'山田',kana:''},{id:'zero',year:0,name:'田中',kana:''},{id:'one',year:'1',name:'佐藤',kana:''},{id:'blank',year:'',name:'不明',kana:''},{id:'twenty',year:25,name:'木村',kana:''}];assert.deepEqual(sortedMembers(special.map(m=>m.id),special).map(m=>m.id),['zero','one','twenty','y','blank']);
