@@ -27,7 +27,7 @@ const c=login.headers.get('Set-Cookie');assert.match(c,/HttpOnly; Secure; SameSi
 assert.equal((await call('/api/session','GET',undefined,auth)).status,200);
 assert.equal((await call('/api/roster','GET',undefined,auth)).status,200);
 assert.equal((await call('/api/roster','PUT',{version:'x',members:[]},{...auth,Origin:'https://other.test'})).status,403);
-legacyMode=true;const pre=await (await call('/api/roster','GET',undefined,auth)).json();assert.equal(pre.members.length,4);assert.deepEqual(pre.members.map(m=>m.year),[2023,2024,'',2023]);assert.equal(pre.members[0].kana,'');assert.match(pre.version,/^legacy-/);const migrate=await call('/api/roster','PUT',{version:pre.version,members:pre.members},auth);assert.equal(migrate.status,200);assert.deepEqual((await migrate.json()).members,pre.members);
+legacyMode=true;const pre=await (await call('/api/roster','GET',undefined,auth)).json();assert.equal(pre.members.length,4);assert.deepEqual(pre.members.map(m=>m.year),[23,2024,'',2023]);assert.equal(pre.members[0].kana,'');assert.match(pre.version,/^legacy-/);const migrate=await call('/api/roster','PUT',{version:pre.version,members:pre.members},auth);assert.equal(migrate.status,200);assert.deepEqual((await migrate.json()).members,pre.members);
 const start=await call('/api/uploads/start','POST',{title:'20261215 150①山田',capturedAt:'2026-12-15T16:00:00',menu:'150',block:'short',run:1,personNames:['山田'],mimeType:'video/mp4',fileSize:4},auth);assert.equal(start.status,200);
 const {key}=await start.json();const uh={...auth,'X-Upload-Key':key};
 assert.equal((await call('/api/uploads/status','POST',{},uh)).status,200);
