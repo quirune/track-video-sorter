@@ -8,7 +8,7 @@ globalThis.fetch=async(input,opts={})=>{const u=new URL(input),m=opts.method||'G
  if(u.hostname==='sheets.googleapis.com'){
   if(u.pathname.endsWith('/test-sheet'))return J({sheets:legacyMode?[{properties:{sheetId:2,title:'Members'}}]:[{properties:{sheetId:1,title:'MembersV2',gridProperties:{rowCount:1001,columnCount:4}}}]});
   if(u.pathname.includes('/values/MembersV2'))return J({values:storedRows});
-  if(u.pathname.includes('/values/Members!'))return J({values:[[2023,'田中'],[2023,'佐藤']]});
+  if(u.pathname.includes('/values/Members!'))return J({values:[['23','田中'],['2024年度','佐藤'],['', '鈴木'],['2023','田中'],['2025','']]});
   if(u.pathname.endsWith(':batchUpdate')){const requests=JSON.parse(opts.body).requests;if(requests[0].addSheet){legacyMode=false;return J({replies:[{addSheet:{properties:{sheetId:1,gridProperties:{rowCount:1001,columnCount:4}}}}]})}storedRows=requests.at(-1).updateCells.rows.slice(1).map(r=>r.values.map(c=>c.userEnteredValue.numberValue??c.userEnteredValue.stringValue));return J({replies:[]})}
   if(u.pathname.includes('UploadLog'))return J({updates:{updatedRows:1}});
  }
@@ -27,7 +27,7 @@ const c=login.headers.get('Set-Cookie');assert.match(c,/HttpOnly; Secure; SameSi
 assert.equal((await call('/api/session','GET',undefined,auth)).status,200);
 assert.equal((await call('/api/roster','GET',undefined,auth)).status,200);
 assert.equal((await call('/api/roster','PUT',{version:'x',members:[]},{...auth,Origin:'https://other.test'})).status,403);
-legacyMode=true;const pre=await (await call('/api/roster','GET',undefined,auth)).json();assert.equal(pre.members.length,2);assert.equal(pre.members[0].kana,'');assert.match(pre.version,/^legacy-/);const migrate=await call('/api/roster','PUT',{version:pre.version,members:pre.members},auth);assert.equal(migrate.status,200);assert.deepEqual((await migrate.json()).members,pre.members);
+legacyMode=true;const pre=await (await call('/api/roster','GET',undefined,auth)).json();assert.equal(pre.members.length,4);assert.deepEqual(pre.members.map(m=>m.year),[2023,2024,'',2023]);assert.equal(pre.members[0].kana,'');assert.match(pre.version,/^legacy-/);const migrate=await call('/api/roster','PUT',{version:pre.version,members:pre.members},auth);assert.equal(migrate.status,200);assert.deepEqual((await migrate.json()).members,pre.members);
 const start=await call('/api/uploads/start','POST',{title:'20261215 150①山田',capturedAt:'2026-12-15T16:00:00',menu:'150',block:'short',run:1,personNames:['山田'],mimeType:'video/mp4',fileSize:4},auth);assert.equal(start.status,200);
 const {key}=await start.json();const uh={...auth,'X-Upload-Key':key};
 assert.equal((await call('/api/uploads/status','POST',{},uh)).status,200);
