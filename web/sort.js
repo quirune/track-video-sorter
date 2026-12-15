@@ -5,7 +5,7 @@ const day=x=>String(x.capturedAt||'').slice(0,10);
 const blockOrder={short:0,long:1};
 const cmpTime=(a,b)=>time(a)-time(b)||collator.compare(a.name,b.name);
 const unique=a=>[...new Set(a)];
-function yearRank(y){const n=Number(y);return String(y??'').trim()&&Number.isInteger(n)&&n>=1900&&n<=2200?n:9999;}
+function yearRank(y){const n=Number(y);return String(y??'').trim()&&Number.isFinite(n)?n:Infinity;}
 function sortedMembers(ids,roster){return roster.filter(m=>ids.includes(m.id)).sort((a,b)=>yearRank(a.year)-yearRank(b.year)||collator.compare(a.kana||a.name,b.kana||b.name)||collator.compare(a.name,b.name));}
 function normalizeKana(value){return String(value??'').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/\s+/g,'');}
 function matchesMember(member,query){const q=normalizeKana(query);return !q||normalizeKana(member.kana).includes(q)||normalizeKana(member.name).includes(q);}
