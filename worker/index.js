@@ -61,6 +61,6 @@ export default {async fetch(request,env){
    return json({error:'APIが見つかりません。'},404)
   }
   if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
-  const file=ASSETS[path==='/'?'/index.html':path];if(!file)return new Response('Not found',{status:404});return new Response(request.method==='HEAD'?null:file.body,{headers:{...headers,'Content-Type':file.type,'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"}});
+  const assetPath=path.startsWith('/v2/')?path.slice(3):path;const file=ASSETS[assetPath==='/'?'/index.html':assetPath];if(!file)return new Response('Not found',{status:404});return new Response(request.method==='HEAD'?null:file.body,{headers:{...headers,'Content-Type':file.type,'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"}});
  }catch(e){return json({error:e.status?e.message:'処理に失敗しました。'},e.status||500)}
 }};
