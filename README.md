@@ -4,7 +4,9 @@
 
 A browser-based tool for organizing track and field practice videos according to team posting rules and uploading them to YouTube.
 
-**[アプリを開く / Open the app](https://track-video-sorter.track-video-sorter.workers.dev/)** — 部員用ログインが必要です / Team login required.
+このリポジトリはソースコードのみを公開しています。利用するチームは独自の環境にデプロイしてください。
+
+Source code only. Each team deploys its own instance.
 
 ## 日本語
 
@@ -79,7 +81,100 @@ node test-worker.mjs
 - `scripts/build.mjs` — bundle embedded frontend assets / フロントエンドのバンドル
 - `wrangler.jsonc` — deployment configuration / デプロイ設定
 
-Cloudflare Workers Builds deploys the `main` branch automatically after the configured build and tests pass. Preview builds are disabled. / mainへの更新はテスト成功後に自動公開されます。プレビュービルドは無効です。
+## セルフホスティング / Self-hosting
+
+### 1. ソースコード / Source code
+
+必要なもの: Node.js 22以上、Git、Cloudflareアカウント、Google Cloudプロジェクト、管理権限のあるYouTubeチャンネルとGoogleスプレッドシート。
+
+Requirements: Node.js 22+, Git, a Cloudflare account, a Google Cloud project, a YouTube channel you manage, and a spreadsheet you can edit.
+
+```sh
+git clone https://github.com/quirune/track-video-sorter.git
+cd track-video-sorter
+node scripts/build.mjs
+node test-sort.js
+node test-worker.mjs
+```
+
+`wrangler.jsonc` の `name` を自分のWorker名に変更してください（既存のWorkerを上書きしないこと）。 / Set `name` in `wrangler.jsonc` to your own unused Worker name.
+
+### 2. Google連携 / Google integration
+
+1. [Google Cloud Console](https://console.cloud.google.com/) で自分のプロジェクトを作成し、YouTube Data API v3とGoogle Sheets APIを有効化。 / Create your own project and enable both APIs.
+2. OAuth同意画面を設定し、必要なスコープを登録。Web application形式のOAuthクライアントを作成し、リダイレクトURIに `https://developers.google.com/oauthplayground` を追加。 / Configure OAuth consent and create a Web application OAuth client with that redirect URI.
+3. [OAuth 2.0 Playground](https://developers.google.com/oauthplayground/) の設定で自分のOAuthクライアントID・シークレットを使用、Server-side・Offlineを選択。次の2つのスコープをまとめて認可し、認可コードをトークンに交換してrefresh tokenを取得する。投稿対象のチャンネルと編集可能なスプレッドシートを持つ管理用Googleアカウントを使用する。 / Use your own OAuth client credentials, server-side flow and offline access. Authorize both scopes, exchange the code, and retain the refresh token securely. Select the intended YouTube channel and an account with spreadsheet edit access.
+
+```text
+https://www.googleapis.com/auth/youtube.force-ssl
+https://www.googleapis.com/auth/spreadsheets
+```
+
+これらのスコープは動画・プレイリストやスプレッドシートを変更できるため、専用の管理アカウントを推奨します。 / These scopes permit writes to YouTube and spreadsheets; use a dedicated administrative account where practical.
+
+**注意 / Important:** External OAuth apps in Testing mode may issue refresh tokens that expire after seven days. YouTube uploads from unverified API projects created after July 28, 2020 are restricted to private visibility until the required audit is completed. / 外部OAuthアプリがテスト状態の場合、refresh tokenは通常7日で失効します。また、2020年7月28日以降に作成された未確認のYouTube APIプロジェクトからのアップロードは監査完了まで非公開に制限されます。
+
+See [Google OAuth documentation](https://developers.google.com/identity/protocols/oauth2/), [YouTube API revision history](https://developers.google.com/youtube/data/revision_history), and [Sheets API scopes](https://developers.google.com/workspace/sheets/api/scopes).
+
+### 3. スプレッドシート / Spreadsheet
+
+Create a new spreadsheet and the following tabs. Enter the header row exactly as shown; leave subsequent rows empty. / 新規スプレッドシートを作成し、次の2シートと1行目の見出しを用意します。2行目以降は空欄で構いません。
+
+| Sheet | Header row |
+| --- | --- |
+| `MembersV2` | id, 入学年, 表示名, ふりがな |
+| `UploadLog` | uploadedAt, capturedAt, date, athletes, menu, run, title, playlistName, playlistId, videoId, videoUrl, status, note |
+
+The spreadsheet ID is the part between `/d/` and `/edit` in its URL. / スプレッドシートIDはURLの `/d/` と `/edit` の間です。
+
+### 4. ローカル開発 / Local development
+
+Create an untracked `.dev.vars` file at the repository root with your own values; all examples below are placeholders. / リポジトリ直下に自分の値を設定した `.dev.vars` を作成します（以下はダミー値）。
+
+```dotenv
+APP_USER="your-team-id"
+APP_PASSWORD="replace-with-a-strong-password"
+SESSION_SECRET="replace-with-a-long-random-secret"
+GOOGLE_CLIENT_ID="your-client-id"
+GOOGLE_CLIENT_SECRET="your-client-secret"
+GOOGLE_REFRESH_TOKEN="your-refresh-token"
+SPREADSHEET_ID="your-spreadsheet-id"
+```
+
+Generate the session secret locally, e.g. `openssl rand -hex 32`. Never commit this file or pass secret values as command arguments. / セッション秘密鍵は安全な乱数で生成し、ファイルや秘密値をGitHub・コマンド履歴に残さないでください。
+
+```sh
+npx wrangler dev
+```
+
+Open the local URL printed by Wrangler. The tests use mocked Google APIs; real requests, including uploads, use the configured Google account. Test against a separate channel or spreadsheet first. / Wranglerが表示するローカルURLを開きます。自動テストは模擬APIを使用しますが、画面での実操作は設定先に反映されるため検証用環境を使ってください。
+
+### 5. デプロイ / Deploy
+
+```sh
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put APP_USER
+npx wrangler secret put APP_PASSWORD
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put GOOGLE_REFRESH_TOKEN
+npx wrangler secret put SPREADSHEET_ID
+```
+
+Enter each value at the prompt. The initial deployment cannot authenticate until secrets are configured. Share only the URL printed for your own deployment, privately with your team. / 各入力欄に秘密値を設定します。初回デプロイは秘密値の設定完了までログインできません。自分のデプロイURLだけを部内で共有します。
+
+See [Cloudflare Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/). For optional continuous deployment, connect your own repository via Workers Builds with `main` as the production branch and `npx wrangler deploy` as the deployment command. The configured custom build runs the tests before deployment. Keep preview builds disabled unless separately secured. / 必要なら自分のGitHubリポジトリをWorkers Buildsに設定できます。
+
+### 6. 動作確認 / Verification
+
+- Confirm login and access to the shared roster; save a sample roster.
+- After login, open `/api/channel` on your own deployment to verify the connected channel.
+- Review upload order, then upload one harmless test video with permission and verify its visibility, monthly playlist placement and log row.
+- Before distributing, configure additional login rate limiting appropriate to your hosting environment; the code's built-in rate limit is best-effort per Worker isolate.
+
+ログイン、共有名簿、接続先チャンネル、テスト動画1本の公開範囲・プレイリスト・投稿ログ、スマホの動作とログインの追加レート制限を確認してから配布してください。
 
 ### Operations / 運用
 
