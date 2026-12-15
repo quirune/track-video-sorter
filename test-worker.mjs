@@ -12,6 +12,7 @@ globalThis.fetch=async(input,opts={})=>{const u=new URL(input),m=opts.method||'G
   if(u.pathname.endsWith(':batchUpdate')){const requests=JSON.parse(opts.body).requests;if(requests[0].addSheet){legacyMode=false;return J({replies:[{addSheet:{properties:{sheetId:1,gridProperties:{rowCount:1001,columnCount:4}}}}]})}storedRows=requests.at(-1).updateCells.rows.slice(1).map(r=>r.values.map(c=>c.userEnteredValue.numberValue??c.userEnteredValue.stringValue));return J({replies:[]})}
   if(u.pathname.includes('UploadLog'))return J({updates:{updatedRows:1}});
  }
+ if(u.pathname.endsWith('/channels'))return J({items:[{id:'channel',snippet:{title:'Test channel'}}]});
  if(u.pathname.endsWith('/playlists'))return J({items:[{id:'playlist',snippet:{title:'2026.12'}}]});
  if(u.pathname==='/upload/youtube/v3/videos')return new Response(null,{status:200,headers:{Location:'https://www.googleapis.com/resume/mock'}});
  if(u.pathname==='/resume/mock'){const range=new Headers(opts.headers).get('Content-Range');if(range?.startsWith('bytes */'))return uploadDone?J({id:'video123'}):new Response(null,{status:308});uploadDone=true;return J({id:'video123'})}
@@ -24,7 +25,7 @@ assert.equal((await call('/api/roster')).status,401);
 assert.equal((await call('/api/login','POST',{user:'test-user',password:'wrong'})).status,401);
 const login=await call('/api/login','POST',{user:'test-user',password:'test-password'});assert.equal(login.status,200);
 const c=login.headers.get('Set-Cookie');assert.match(c,/HttpOnly; Secure; SameSite=Strict/);const auth={Cookie:c.split(';')[0]};
-assert.equal((await call('/api/session','GET',undefined,auth)).status,200);
+assert.equal((await call('/api/session','GET',undefined,auth)).status,200);assert.equal((await call('/api/channel')).status,401);assert.deepEqual((await (await call('/api/channel','GET',undefined,auth)).json()).channels,[{id:'channel',title:'Test channel'}]);assert.equal((await call('/v2/icon.svg')).headers.get('Content-Type'),'image/svg+xml');assert.equal((await call('/v2/apple-touch-icon.png')).headers.get('Content-Type'),'image/png');
 assert.equal((await call('/api/roster','GET',undefined,auth)).status,200);
 assert.equal((await call('/api/roster','PUT',{version:'x',members:[]},{...auth,Origin:'https://other.test'})).status,403);
 legacyMode=true;const pre=await (await call('/api/roster','GET',undefined,auth)).json();assert.equal(pre.members.length,4);assert.deepEqual(pre.members.map(m=>m.year),[23,2024,'',2023]);assert.equal(pre.members[0].kana,'');assert.match(pre.version,/^legacy-/);const migrate=await call('/api/roster','PUT',{version:pre.version,members:pre.members},auth);assert.equal(migrate.status,200);assert.deepEqual((await migrate.json()).members,pre.members);
