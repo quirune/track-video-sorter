@@ -6,7 +6,7 @@
 
 - 静的HTML/CSS/JavaScript + Cloudflare Worker。node 22以上で `node scripts/build.mjs`、`node test-sort.js`、`node test-worker.mjs`。
 - 既存Workerの環境変数・秘密（値はGitHubに置かない）: APP_USER, APP_PASSWORD, SESSION_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, SPREADSHEET_ID。
-- 既存のGoogleスプレッドシートに新しい `MembersV2` シートを作成して名簿保存。旧Membersは書き換えない。名簿の入力は 入学年,表示名,フルネームひらがな。UploadLogに投稿記録を追記。
+- 既存のGoogleスプレッドシートに新しい `MembersV2` シートを作成して名簿保存。旧Membersは書き換えない。名簿の入力は 入学年,表示名,ふりがな。UploadLogに投稿記録を追記。
 - 動画は8MiBずつ転送、順次アップロード。YouTubeは限定公開。月ごとのプレイリストは YYYY.M。表示順が新しい順であることをYouTube Studioで確認する。画面の下から順にアップロードして表示順を維持する。
 - 本番前: ログインAPIのCloudflareレート制限、Google OAuthの有効性、選手名簿、動画1本による投稿・プレイリスト・ログ確認、スマホ動作確認。秘密は変更しない。録画データや選手名簿はリポジトリに置かない。
 - Cloudflareにて既存Workerの秘密・バインディングを保持し、まず新バージョンをアップロード（本番に配信しない）。Version URLで認証と名簿を試し、テスト動画の投稿は部の了承を得て行う。確認後に本番へ配信し、問題時は元のバージョンにロールバック。
@@ -15,4 +15,4 @@
 
 旧静的アセットが残っているCloudflareの候補版では、バージョンURLの末尾に /v2/ を付けて新UIを確認する。本番切替時は旧アセットの優先配信を解除し、ルートで新UIを配信する。
 
-MembersV2 が未作成の場合は認証後に旧 Members の入学年・名前を読み込み、かな空欄で表示する。共通名簿に保存すると MembersV2 に移行し、旧表は変更しない。かな未入力の同学年選手は表示名順で暫定ソートする。
+MembersV2 が未作成の場合は認証後に旧 Members の入学年・名前を読み込み、ふりがな空欄で表示する。共通名簿に保存すると MembersV2 に移行し、旧表は変更しない。ふりがな未入力の同学年選手は表示名順で暫定ソートする。
