@@ -8,61 +8,89 @@ A browser-based tool for organizing track and field practice videos according to
 
 Source code only. Each team deploys its own instance.
 
-## 日本語
+## 使い方 / How to use
 
-### 主な機能
+スマートフォン・PCのブラウザから利用できます。部員が行う操作は、動画の選択、仕分け、順番の確認、アップロードの4ステップです。
 
-- スマートフォン・PCから複数の動画を選択し、撮影日時・練習ブロック・距離・本数・選手を設定
-- 投稿ルールに沿ったタイトル生成と自動並べ替え。必要に応じて手動調整
-- 選手名の入力は任意。名前がない動画は同じメニュー内の撮影順から組を推定
-- ふりがな検索と、同じ練習日に確定した選手の履歴を上限なしで優先表示
-- Google Sheetsで共通の選手名簿を管理
-- YouTubeへ限定公開で順次投稿し、月別プレイリストに登録
+Use the app on a mobile or desktop browser. Select videos, classify them, review their order, and upload.
 
-### 投稿ルール
+> 以下は現行UIをもとに作成した説明用の画面例です。選手名・動画は架空のサンプルで、実際の投稿や部内データは含みません。 / The illustrations below are based on the current UI and use fictional athletes and sample videos. No real uploads or team data are shown.
 
-タイトル形式：`yyyymmdd 距離本数名前`（例：`20260305 150①山田佐藤`）。
+### 1. ログインして動画を選択 / Sign in & select videos
 
-短短 → 短長、メニュー実施順、組の順、組内の本数順で整理します。組の順は各組の1本目の撮影時刻を基準とし、メンバーが変わった場合もできるだけ連続するように推定します。組の推定結果は投稿前に確認できます。
+配布されたID・パスワードでログインし、**動画を選択** からその日の練習動画をまとめて選びます。
 
-タイトル内の選手名は入学年の数値が小さい順、同学年はふりがなの五十音順です。ふりがなが未登録の場合は表示名で暫定的に並べます。
+Sign in with your team's credentials and select multiple practice videos with **動画を選択** (Select videos).
 
-### 使い方
+<img src="docs/screenshots/01-login.png" alt="ログイン画面例 / Sign-in screen example" width="360">
 
-1. ログインし、動画をまとめて選択する。
-2. 各動画のブロック・距離・本数・選手を設定する。
-3. 「前へ」「次へ」や一覧への移動で選手を確定。同日の確定済み履歴が次の動画で優先される。
-4. 一覧・並べ替えで内容と順番を確認し、アップロードする。
+<img src="docs/screenshots/02-select.png" alt="動画選択画面例 / Video selection screen example" width="820">
 
-名簿の登録形式は1人1行の `入学年,表示名,ふりがな`。同姓の場合は識別できる表示名を使えます。名簿は全端末共通ですが、仕分けの下書きと選手候補の履歴は端末・ブラウザごとに保存されます。
+### 2. 動画を仕分ける / Classify each video
 
-## English
+プレビューを見ながら、撮影日時・ブロック（短短／短長）・距離や練習メニュー・何本目かを設定します。選手は任意です。
 
-### Features
+Check the preview and enter the capture time, training block (short or long sprint), workout/distance and repetition. Athletes are optional.
 
-- Select multiple practice videos on mobile or desktop and annotate the capture time, training group, distance, repetition and athletes.
-- Generate video titles automatically and arrange videos by team posting rules, with manual adjustments available.
-- Athlete selection is optional; missing groups are inferred from capture order within the same workout.
-- Search the roster by phonetic name and prioritize all athletes confirmed on the same practice date, without a fixed history limit.
-- Manage a shared roster in Google Sheets.
-- Upload videos to YouTube as unlisted and add them to monthly playlists.
+<img src="docs/screenshots/03-sort-video.png" alt="仕分け画面例：プレビュー、メニュー、本数、選手、タイトル / Classification screen example" width="820">
 
-### Posting rules
+- **選手の検索:** ふりがなで検索できます。同じ練習日に確定した選手が履歴として優先され、履歴の人数制限はありません。 / Search by phonetic name. Confirmed athletes from that date appear first, with no fixed history limit.
+- **入力の確定:** 「次へ」「前へ」または「一覧」で確定します。誤って選んで確定前に解除した選手は履歴に入りません。 / Navigate to another video or the list to confirm; deselected athletes are not added to history before confirmation.
+- **引き継ぎ:** 同じ組・メニューなら「前の動画の設定を引き継ぐ」で入力を省略し、本数などを必要に応じて修正できます。 / Copy the previous video's settings and adjust as needed.
+- **タイトル:** 自動生成されます。必要であれば直接編集し、「自動生成」で元に戻せます。 / Titles are generated automatically and can be edited or reset.
 
-Title format: `yyyymmdd distance(repetition)athletes`, e.g. `20260305 150①山田佐藤`.
+### 3. 投稿順を確認 / Review the posting order
 
-Short-sprint workouts precede long-sprint workouts. Videos are grouped by workout execution order, then by group order and repetition. Group order follows the capture time of each group's first repetition. When group membership changes, the sorter tries to keep related videos consecutive. Review inferred groups before uploading.
+「一覧・並べ替え」を開くと、動画は投稿ルール順に自動で整列しています。推定された組やタイトルを確認してください。
 
-Athlete names in titles are ordered by ascending enrollment-year value and then Japanese phonetic order within the same year. Display names provide a fallback when phonetic readings are missing.
+Open **一覧・並べ替え** (Review & sort). Videos are automatically arranged by posting rules; check titles and inferred groups.
 
-### Usage
+<img src="docs/screenshots/04-review-order.png" alt="自動で組別・本数順に整列した一覧の画面例 / Automatically grouped and ordered videos" width="820">
 
-1. Sign in and select videos.
-2. Set the training group, distance, repetition and optional athletes.
-3. Navigate to another video or the list to confirm selections. Confirmed athletes from that practice date appear first on subsequent videos.
-4. Review the ordered list and upload.
+- 順番が違う場合：ドラッグまたは ↑・↓ で手動変更。「自動順に戻す」で自動整列に戻せます。 / Drag or use arrows to adjust; reset to automatic order if needed.
+- 入力内容を直す場合：「編集」を押します。チェックボックスで複数本を選んで一括変更も可能です。 / Use Edit or select multiple videos for batch editing.
 
-Roster rows use `enrollment year,display name,phonetic name`. Use distinguishable display names for athletes with the same surname. The roster is shared; drafts and candidate history are stored in the current browser.
+### 4. YouTubeへアップロード / Upload to YouTube
+
+順番とタイトルに問題がなければ **○本をアップロード** を押し、確認ダイアログで開始します。動画は限定公開で投稿され、月別プレイリストに登録されます。
+
+Once everything is correct, select **Upload videos** and confirm. Videos are posted as unlisted and added to monthly playlists.
+
+<img src="docs/screenshots/05-upload-demo.png" alt="アップロード完了の模擬画面例 / Simulated upload completion" width="820">
+
+完了までタブを閉じないでください。中断した場合は画面内の「中断した投稿を再開」を使用します。完了後は「YouTubeで確認」から投稿を確認できます。
+
+Keep the tab open until completion. If interrupted, use the resume button. After completion, verify the videos using the YouTube links.
+
+*画像は完了状態の説明用イメージです。実際のYouTube投稿は行っていません。 / The completion screen is illustrative; no video was actually uploaded.*
+
+### 5. 選手名簿（必要なときだけ） / Shared roster (when needed)
+
+「選手名簿」タブで登録・編集できます。1人につき1行、カンマ区切りで入力し、**共通名簿に保存** を押します。変更は全端末に反映されます。
+
+Open **選手名簿** (Athlete roster). Enter one comma-separated line per athlete and save to the shared roster.
+
+```text
+入学年,表示名,ふりがな
+2023,山田,やまだたろう
+2024,佐藤,さとうはなこ
+2025,中村ゆ,なかむらゆう
+```
+
+実際に登録する際は見出し行を除きます。同姓の場合は識別できる表示名を使い、特殊な入学年（例：0）も数値順で扱います。 / Omit the header row when entering records. Use distinct display names for athletes with the same surname; special year values such as zero are sorted numerically.
+
+<img src="docs/screenshots/06-roster.png" alt="共通選手名簿の入力例 / Shared roster screen example" width="820">
+
+名簿は共通ですが、仕分けの下書きと選手候補の履歴は端末・ブラウザごとに保存されます。 / The roster is shared; drafts and candidate history are stored in the current browser.
+
+## 投稿ルール / Posting rules
+
+**タイトル / Title:** `yyyymmdd 距離本数名前` (e.g. `20260305 150①山田佐藤`).
+
+- 短短 → 短長、メニュー実施順、組の順、組内の本数順。 / Short sprint before long sprint, workout execution order, group order, then repetition.
+- 各組の1本目の撮影時刻で組順を決定し、組の入れ替えがある場合もできるだけ連続させます。 / Group order follows the capture time of the first repetition; related videos remain consecutive where possible.
+- 選手未選択の場合は同じメニュー内の撮影順から組を推定。 / Unnamed groups are inferred from capture order within the workout.
+- タイトル内の名前は入学年の数値が小さい順、同学年はふりがなの五十音順（読みがなければ表示名で暫定）。 / Names are sorted by ascending enrollment year, then Japanese phonetic order within that year (display name as fallback).
 
 ## Development / 開発・引き継ぎ
 
