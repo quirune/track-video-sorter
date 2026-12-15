@@ -11,6 +11,18 @@ function normalizeKana(value){return String(value??'').normalize('NFKC').toLower
 function matchesMember(member,query){const q=normalizeKana(query);return !q||normalizeKana(member.kana).includes(q)||normalizeKana(member.name).includes(q);}
 function rememberMembers(history,date,ids){if(!date||!ids.length)return history;const next={...history,[date]:unique([...ids,...(Array.isArray(history[date])?history[date]:[])])};const dates=Object.keys(next).sort().reverse();return Object.fromEntries(dates.slice(0,90).map(d=>[d,next[d]]));}
 function recentMembers(history,date,roster,limit=12){const ids=Array.isArray(history[date])?history[date]:[];const map=new Map(roster.map(m=>[m.id,m]));return unique(ids).filter(id=>map.has(id)).slice(0,limit).map(id=>map.get(id));}
+function visibleMembers(roster,recentIds,selectedIds,query='',limit=12){
+ const matches=sortedMembers(roster.map(m=>m.id),roster).filter(m=>matchesMember(m,query));
+ const byId=new Map(matches.map(m=>[m.id,m]));
+ const recent=unique(recentIds||[]).map(id=>byId.get(id)).filter(Boolean);
+ const chosen=unique(selectedIds||[]).map(id=>byId.get(id)).filter(Boolean);
+ if(String(query).trim()){const ids=new Set(recent.map(m=>m.id));return {recent,rest:matches.filter(m=>!ids.has(m.id))}}
+ const shownRecent=recent.slice(0,Math.min(6,limit));
+ const ids=new Set(shownRecent.map(m=>m.id));
+ const rest=chosen.filter(m=>!ids.has(m.id));rest.forEach(m=>ids.add(m.id));
+ for(const m of matches){if(ids.size>=limit)break;if(!ids.has(m.id)){rest.push(m);ids.add(m.id)}}
+ return {recent:shownRecent,rest};
+}
 function title(item,roster){const num=Number(item.run)||1;return day(item).replaceAll('-','')+' '+(item.menu||'')+(num<=20&&num>0?String.fromCodePoint(0x245f+num):num)+sortedMembers(item.people||[],roster).map(m=>m.name).join('');}
 function classify(items){
  const buckets=new Map();
@@ -34,5 +46,5 @@ function classify(items){
  }
  return {items:result,estimates};
 }
-const api={classify,title,sortedMembers,cmpTime,normalizeKana,matchesMember,rememberMembers,recentMembers};if(typeof module!=='undefined')module.exports=api;else root.TrackSort=api;
+const api={classify,title,sortedMembers,cmpTime,normalizeKana,matchesMember,rememberMembers,recentMembers,visibleMembers};if(typeof module!=='undefined')module.exports=api;else root.TrackSort=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
